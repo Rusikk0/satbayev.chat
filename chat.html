@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Анонимный чат</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 100%;
+            margin: 0 auto;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #333;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 300;
+            color: #fff;
+        }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px 0;
+            margin-bottom: 20px;
+        }
+
+        .messages::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .messages::-webkit-scrollbar-track {
+            background: #2a2a2a;
+        }
+
+        .messages::-webkit-scrollbar-thumb {
+            background: #555;
+            border-radius: 4px;
+        }
+
+        .message {
+            margin-bottom: 15px;
+            padding: 12px;
+            background-color: #2a2a2a;
+            border-radius: 8px;
+            border-left: 3px solid #4a9eff;
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .message-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .message-username {
+            font-weight: 500;
+            color: #4a9eff;
+            font-size: 14px;
+        }
+
+        .message-timer {
+            font-size: 12px;
+            color: #888;
+            font-family: 'Courier New', monospace;
+        }
+
+        .message-text {
+            color: #e0e0e0;
+            font-size: 15px;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+
+        .input-area {
+            display: flex;
+            gap: 10px;
+            padding-top: 15px;
+            border-top: 1px solid #333;
+        }
+
+        .input-area input {
+            flex: 1;
+            padding: 12px 15px;
+            background-color: #2a2a2a;
+            border: 1px solid #444;
+            border-radius: 6px;
+            color: #e0e0e0;
+            font-size: 15px;
+            font-family: inherit;
+            outline: none;
+        }
+
+        .input-area input:focus {
+            border-color: #4a9eff;
+        }
+
+        .input-area input::placeholder {
+            color: #666;
+        }
+
+        .input-area button {
+            padding: 12px 25px;
+            background-color: #4a9eff;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .input-area button:hover {
+            background-color: #3a8eef;
+        }
+
+        .input-area button:active {
+            background-color: #2a7edf;
+        }
+
+        .input-area button:disabled {
+            background-color: #444;
+            cursor: not-allowed;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #666;
+            padding: 40px;
+            font-size: 16px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Анонимный чат</h1>
+        </div>
+        
+        <div class="messages" id="messages">
+            <div class="empty-state">Сообщений пока нет. Начните общение!</div>
+        </div>
+        
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Введите сообщение..." autocomplete="off">
+            <button id="sendButton">Отправить</button>
+        </div>
+    </div>
+
+    <script>
+        // Генерация случайного ника
+        function generateUsername() {
+            const adjectives = ['Тихий', 'Быстрый', 'Смелый', 'Умный', 'Веселый', 'Серьезный', 'Спокойный', 'Активный', 'Ловкий', 'Сильный'];
+            const nouns = ['Гость', 'Путник', 'Странник', 'Путник', 'Путник', 'Путник', 'Путник', 'Путник', 'Путник', 'Путник'];
+            const adjective = adjectives[Math.floor(Math.random() * adjectives.length)];
+            const noun = nouns[Math.floor(Math.random() * nouns.length)];
+            const number = Math.floor(Math.random() * 9999);
+            return `${adjective}${noun}${number}`;
+        }
+
+        const username = generateUsername();
+        const messagesContainer = document.getElementById('messages');
+        const messageInput = document.getElementById('messageInput');
+        const sendButton = document.getElementById('sendButton');
+        const MESSAGE_LIFETIME = 5 * 60 * 1000; // 5 минут
+        const STORAGE_KEY = 'anonymous_chat_messages';
+
+        // BroadcastChannel для синхронизации между вкладками
+        const channel = new BroadcastChannel('anonymous_chat');
+
+        // Таймеры для сообщений
+        const messageTimers = new Map();
+
+        // Загрузка сообщений из localStorage
+        function loadMessages() {
+            try {
+                const stored = localStorage.getItem(STORAGE_KEY);
+                if (stored) {
+                    const messages = JSON.parse(stored);
+                    const now = Date.now();
+                    // Фильтруем старые сообщения
+                    const validMessages = messages.filter(msg => {
+                        return (now - msg.timestamp) < MESSAGE_LIFETIME;
+                    });
+                    
+                    if (validMessages.length !== messages.length) {
+                        saveMessages(validMessages);
+                    }
+                    
+                    return validMessages;
+                }
+            } catch (e) {
+                console.error('Ошибка загрузки сообщений:', e);
+            }
+            return [];
+        }
+
+        // Сохранение сообщений в localStorage
+        function saveMessages(messages) {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+            } catch (e) {
+                console.error('Ошибка сохранения сообщений:', e);
+            }
+        }
+
+        // Получение всех сообщений
+        function getAllMessages() {
+            return loadMessages();
+        }
+
+        // Добавление нового сообщения
+        function addNewMessage(username, text) {
+            const message = {
+                id: Date.now() + Math.random(),
+                username: username,
+                text: text,
+                timestamp: Date.now()
+            };
+            
+            const messages = getAllMessages();
+            messages.push(message);
+            saveMessages(messages);
+            
+            // Отправляем другим вкладкам
+            channel.postMessage({ type: 'newMessage', message: message });
+            
+            // Добавляем в интерфейс
+            addMessageToUI(message);
+            
+            // Удаляем через 5 минут
+            setTimeout(() => {
+                removeMessage(message.id);
+            }, MESSAGE_LIFETIME);
+        }
+
+        // Удаление сообщения
+        function removeMessage(messageId) {
+            const messages = getAllMessages();
+            const index = messages.findIndex(m => m.id === messageId);
+            if (index !== -1) {
+                messages.splice(index, 1);
+                saveMessages(messages);
+                
+                // Отправляем другим вкладкам
+                channel.postMessage({ type: 'messageDeleted', messageId: messageId });
+                
+                // Удаляем из интерфейса
+                removeMessageFromUI(messageId);
+            }
+        }
+
+        // Форматирование времени
+        function formatTime(ms) {
+            const totalSeconds = Math.floor(ms / 1000);
+            const minutes = Math.floor(totalSeconds / 60);
+            const seconds = totalSeconds % 60;
+            return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        // Обновление таймера сообщения
+        function updateMessageTimer(messageId, timestamp) {
+            const timerElement = document.querySelector(`[data-message-id="${messageId}"] .message-timer`);
+            if (!timerElement) return;
+
+            const update = () => {
+                const elapsed = Date.now() - timestamp;
+                const remaining = MESSAGE_LIFETIME - elapsed;
+
+                if (remaining <= 0) {
+                    timerElement.textContent = 'Исчезнет через: 0:00';
+                    const interval = messageTimers.get(messageId);
+                    if (interval) {
+                        clearInterval(interval);
+                        messageTimers.delete(messageId);
+                    }
+                    return;
+                }
+
+                timerElement.textContent = `Исчезнет через: ${formatTime(remaining)}`;
+            };
+
+            update();
+            const interval = setInterval(update, 1000);
+            messageTimers.set(messageId, interval);
+        }
+
+        // Очистка таймера
+        function clearMessageTimer(messageId) {
+            const interval = messageTimers.get(messageId);
+            if (interval) {
+                clearInterval(interval);
+                messageTimers.delete(messageId);
+            }
+        }
+
+        // Создание элемента сообщения
+        function createMessageElement(message) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message';
+            messageDiv.setAttribute('data-message-id', message.id);
+
+            const headerDiv = document.createElement('div');
+            headerDiv.className = 'message-header';
+
+            const usernameSpan = document.createElement('span');
+            usernameSpan.className = 'message-username';
+            usernameSpan.textContent = message.username;
+
+            const timerSpan = document.createElement('span');
+            timerSpan.className = 'message-timer';
+            timerSpan.textContent = 'Исчезнет через: 5:00';
+
+            headerDiv.appendChild(usernameSpan);
+            headerDiv.appendChild(timerSpan);
+
+            const textDiv = document.createElement('div');
+            textDiv.className = 'message-text';
+            textDiv.textContent = message.text;
+
+            messageDiv.appendChild(headerDiv);
+            messageDiv.appendChild(textDiv);
+
+            return messageDiv;
+        }
+
+        // Добавление сообщения в интерфейс
+        function addMessageToUI(message) {
+            const emptyState = messagesContainer.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const messageElement = createMessageElement(message);
+            messagesContainer.appendChild(messageElement);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            updateMessageTimer(message.id, message.timestamp);
+        }
+
+        // Удаление сообщения из интерфейса
+        function removeMessageFromUI(messageId) {
+            const messageElement = document.querySelector(`[data-message-id="${messageId}"]`);
+            if (messageElement) {
+                messageElement.style.animation = 'fadeOut 0.3s ease-out';
+                setTimeout(() => {
+                    messageElement.remove();
+                    clearMessageTimer(messageId);
+                    
+                    if (messagesContainer.children.length === 0) {
+                        const emptyState = document.createElement('div');
+                        emptyState.className = 'empty-state';
+                        emptyState.textContent = 'Сообщений пока нет. Начните общение!';
+                        messagesContainer.appendChild(emptyState);
+                    }
+                }, 300);
+            }
+        }
+
+        // Отправка сообщения
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            addNewMessage(username, text);
+            messageInput.value = '';
+            messageInput.focus();
+        }
+
+        // Обработчики событий
+        sendButton.addEventListener('click', sendMessage);
+
+        messageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Обработка сообщений от других вкладок
+        channel.onmessage = (event) => {
+            const { type, message, messageId } = event.data;
+            
+            if (type === 'newMessage') {
+                addMessageToUI(message);
+            } else if (type === 'messageDeleted') {
+                removeMessageFromUI(messageId);
+            } else if (type === 'syncRequest') {
+                // Отправляем текущие сообщения запросившей вкладке
+                const messages = getAllMessages();
+                channel.postMessage({ type: 'syncResponse', messages: messages });
+            } else if (type === 'syncResponse') {
+                // Обновляем сообщения из другой вкладки
+                const messages = event.data.messages;
+                messagesContainer.innerHTML = '';
+                
+                if (messages.length === 0) {
+                    const emptyState = document.createElement('div');
+                    emptyState.className = 'empty-state';
+                    emptyState.textContent = 'Сообщений пока нет. Начните общение!';
+                    messagesContainer.appendChild(emptyState);
+                } else {
+                    messages.forEach(message => {
+                        addMessageToUI(message);
+                    });
+                }
+            }
+        };
+
+        // Загрузка существующих сообщений при старте
+        function initMessages() {
+            const messages = getAllMessages();
+            messagesContainer.innerHTML = '';
+            
+            if (messages.length === 0) {
+                const emptyState = document.createElement('div');
+                emptyState.className = 'empty-state';
+                emptyState.textContent = 'Сообщений пока нет. Начните общение!';
+                messagesContainer.appendChild(emptyState);
+            } else {
+                messages.forEach(message => {
+                    addMessageToUI(message);
+                    
+                    // Устанавливаем таймер удаления для старых сообщений
+                    const elapsed = Date.now() - message.timestamp;
+                    const remaining = MESSAGE_LIFETIME - elapsed;
+                    
+                    if (remaining > 0) {
+                        setTimeout(() => {
+                            removeMessage(message.id);
+                        }, remaining);
+                    } else {
+                        removeMessage(message.id);
+                    }
+                });
+            }
+        }
+
+        // Периодическая очистка старых сообщений
+        setInterval(() => {
+            const messages = getAllMessages();
+            const now = Date.now();
+            let changed = false;
+            
+            for (let i = messages.length - 1; i >= 0; i--) {
+                if (now - messages[i].timestamp >= MESSAGE_LIFETIME) {
+                    removeMessageFromUI(messages[i].id);
+                    messages.splice(i, 1);
+                    changed = true;
+                }
+            }
+            
+            if (changed) {
+                saveMessages(messages);
+            }
+        }, 10000); // Проверка каждые 10 секунд
+
+        // Инициализация
+        initMessages();
+
+        // Фокус на поле ввода при загрузке
+        messageInput.focus();
+
+        // Добавляем CSS для анимации исчезновения
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes fadeOut {
+                from {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
+                to {
+                    opacity: 0;
+                    transform: translateY(-10px);
+                }
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+</body>
+</html>
